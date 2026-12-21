@@ -21,7 +21,7 @@ The full guide is `docs/agents.md` in https://github.com/parker-brown-family/jev
    - Confirm each `read?` and `change?`. Anything that writes, sends or charges is `change`.
    - Write a one-line summary per action, in the users' words.
    - For each input, write words that complete "Does `request` say ___?".
-   - Use specific types: `weekday`, `time`, `date`, `one:A|B`, `ref:ACTION`.
+   - Use specific types: `weekday`, `time`, `date`, `int`, `one:A|B`, `ref:ACTION`.
    - Add a role group where two inputs take the same kind of word.
    - Repeat until `check` prints `ok`. Show the person the file.
 3. **Label before asking.** Write 20 to 40 JSONL labels (`request`, `action`, `inputs` with `null` for not given, `known`). Hold out a quarter.

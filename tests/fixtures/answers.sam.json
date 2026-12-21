@@ -79,6 +79,14 @@
         "Monday": 0.05,
         "none_of_these": 0.95
       }
+    },
+    "pick.count": {
+      "type": "choice",
+      "choice": "none_of_these",
+      "probabilities": {
+        "5": 0.03,
+        "none_of_these": 0.97
+      }
     }
   }
 }

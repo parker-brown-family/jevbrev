@@ -35,11 +35,11 @@ Work through every line `check` reports:
 | `has no summary` | One line, in the users' words, saying what the action does and to what. |
 | `has no words` | Words that complete "Does `request` say ___?": `which weekday the appointments should move to`. |
 | `words repeat its name` | Say what a person would say, not the field name. |
-| `has no spotter` | A role input must be `weekday`, `time` or `date`. |
+| `has no spotter` | A role input must be `weekday`, `time`, `date` or `int`. |
 
 Also, without being told:
 
-- Give inputs specific types where they fit: `weekday`, `time`, `date`, `one:A|B`, `ref:ACTION`.
+- Give inputs specific types where they fit: `weekday`, `time`, `date`, `int`, `one:A|B`, `ref:ACTION`.
 - Where two or more inputs can take the same kind of word ("now" and "moves to"), add a role group with a role for each, a `stays=…` role for a word that fills both, and `neither`.
 - Add two or three `yes` and `no` sentences per action.
 

@@ -146,6 +146,7 @@ impl Type {
             Type::Weekday => Some("weekday"),
             Type::Time => Some("time"),
             Type::Date => Some("date"),
+            Type::Int => Some("number"),
             _ => None,
         }
     }
