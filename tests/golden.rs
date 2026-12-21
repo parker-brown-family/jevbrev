@@ -278,3 +278,29 @@ fn every_example_loads_and_the_readme_quotes_the_shop() {
         assert!(readme.contains(line), "README.md does not quote: {line}");
     }
 }
+
+#[test]
+fn a_required_int_is_picked_from_the_numbers_in_the_request() {
+    // Issue 4: with no spotter, `amount` could only be `said` without a value, so `reprice`
+    // never completed. The answers are illustrative.
+    let b = jevbrev::load("api T  https://t.example\n\nchange reprice  PUT /items/{item}/price\n  Set a new price for an item\n  item    str  which item\n  amount  int  what the item's new price is\n").unwrap();
+    let request = "make the mug 12 from 9:30 on the 3rd";
+    let call2 = jevbrev::frames(
+        &b,
+        "reprice",
+        request,
+        json!({ "item": "mug" }).as_object(),
+        None,
+    )
+    .unwrap();
+    golden("frames.reprice.json", &pretty(&call2));
+    assert_eq!(call2["state"]["amount_candidates"], json!(["12"]));
+    let answers = json!({ "answers": {
+        "said.amount": { "type": "noul", "noul": 0.77 },
+        "pick.amount": { "type": "choice", "choice": "12", "probabilities": { "12": 0.9, "none_of_these": 0.1 } }
+    } });
+    let read = jevbrev::read(&b, "reprice", &call2, &answers).unwrap();
+    assert_eq!(read.inputs["amount"]["state"], "said");
+    assert_eq!(read.inputs["amount"]["value"], "12");
+    assert!(read.complete);
+}

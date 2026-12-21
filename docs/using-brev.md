@@ -58,7 +58,7 @@ The file is UTF-8 text, read one line at a time. A line starting with `#` is a c
 | API | `api NAME  BASE_URL` | Required, once. `NAME` may contain spaces; `BASE_URL` is the last column and starts with `http://` or `https://`. |
 | Request | `request WORDS` | What the `request` field in `state` holds. Documentation only; Jev never sees it. |
 | Role group | `roles GROUP` | Starts a group of roles that compete for the same words. At least two roles. |
-| Role | `  ROLE WORDS` or `  ROLE=A+B WORDS` | One role. `{kind}` in `WORDS` becomes the candidate's type noun (`weekday`, `time`, `date`). `=A+B` means this role also fills roles `A` and `B`. |
+| Role | `  ROLE WORDS` or `  ROLE=A+B WORDS` | One role. `{kind}` in `WORDS` becomes the candidate's type noun (`weekday`, `time`, `date`, `number` for `int`). `=A+B` means this role also fills roles `A` and `B`. |
 | Action | `read NAME  METHOD PATH` or `change NAME  METHOD PATH` | `read` has no side effects. `change` must return a preview and run only after the person confirms. `METHOD` is in capitals. `PATH` starts with `/`; each `{name}` in it is an input. |
 | Summary | `  WORDS` | The first indented line after an action. One line, in the person's words, never cut short. |
 | Input | `  NAME[?]  TYPE  [GROUP.ROLE]  WORDS` | `?` marks it optional. `WORDS` complete the sentence "Does `request` say ___?" |
@@ -77,9 +77,10 @@ The file is UTF-8 text, read one line at a time. A line starting with `#` is a c
 | `weekday` | day names: `Monday`, `mondays` | the day name, without a plural `s` |
 | `time` | `9`, `9:30`, `9.30`, `9am`, `4 pm`, and plurals such as `9:30s`; never inside a date or a longer number | the time as written, without a plural `s` |
 | `date` | `2026-12-01`, `12/1`, month names (`Dec 3rd`), ordinals (`the 8th`), `next week`, `this month`, `next Friday`, `today`, `tomorrow` | the span as written; the caller turns it into a date |
+| `int` | whole numbers: `12`, `40`, `1,200`; never part of a longer number or a decimal (`12.50`), never an ordinal (`8th`), never inside a date (`Dec 3`) or a marked time (`9:30`, `3pm`, `4 pm`). A bare `12` is offered as both a time and an int | the number as written; the caller turns `1,200` into `1200` |
 | `one:A\|B\|C` | the listed values | one of the listed values |
 | `ref:ACTION` | the caller passes them (`known`, below) | one of the values passed |
-| `str`, `int` | none | none, unless the caller passes `known` values |
+| `str` | none | none, unless the caller passes `known` values |
 
 A spotter over-finds on purpose. Jev decides which spans matter. jevbrev never invents or rewrites a value: it returns a span of the request, a listed value, or a value the caller passed.
 
@@ -275,7 +276,7 @@ Every answer here is **measured**: real Jev (`jev-1.14`) on 2026-11-20. The whol
 
 | State | Meaning | What the caller does |
 |---|---|---|
-| `said` | The request says it. `value` is a span of the request, a `one:` value, or a `known` value. `value` is absent when there was nothing to read it from (a `str` or `int` input with no `known` values). | Use the value. |
+| `said` | The request says it. `value` is a span of the request, a `one:` value, or a `known` value. `value` is absent when there was nothing to read it from (a `str` input with no `known` values). | Use the value. |
 | `unsaid` | The request does not say it. | Required: ask the person. Optional: leave it out, and the API's default applies. |
 | `unsure` | Jev's answer was not clear enough, or two different values claim it (listed in `claims`). | Ask the person. Never guess. |
 | `unasked` | No answer came back for its question. | Retry the call, or fail. Never treat it as `unsaid`. |

@@ -466,7 +466,7 @@ pub fn check(b: &Brev) -> Vec<Diag> {
                 if !i.ty.has_spotter() {
                     d.push(diag(
                         i.line,
-                        format!("{} is in a role group but {} has no spotter: use weekday, time or date", i.name, i.ty),
+                        format!("{} is in a role group but {} has no spotter: use weekday, time, date or int", i.name, i.ty),
                     ));
                 }
             }
@@ -545,6 +545,12 @@ mod tests {
     fn tabs_and_unknown_lines_are_errors_with_lines() {
         let d = parse("api X  https://x\nfoo bar\n\tbad\n").unwrap_err();
         assert_eq!(d.iter().map(|x| x.line).collect::<Vec<_>>(), vec![2, 3]);
+    }
+
+    #[test]
+    fn an_int_input_may_take_a_role() {
+        let t = "api X  https://x\nroles g\n  a  the {kind} a\n  b  the {kind} b\n\nchange m  POST /m\n  Move it\n  x  int  g.a  how many x\n  y  int  g.b  how many y\n";
+        assert!(load(t).is_ok());
     }
 
     #[test]

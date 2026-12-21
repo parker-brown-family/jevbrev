@@ -1,0 +1,26 @@
+{
+  "model": "jev-latest",
+  "state": {
+    "request": "make the mug 12 from 9:30 on the 3rd",
+    "amount_candidates": [
+      "12"
+    ],
+    "given": {
+      "item": "mug"
+    }
+  },
+  "questions": {
+    "said.amount": {
+      "type": "noul",
+      "instructions": "Does `request` say what the item's new price is?"
+    },
+    "pick.amount": {
+      "type": "choice",
+      "instructions": "Which of `amount_candidates` is what the item's new price is?",
+      "criteria": {
+        "12": null,
+        "none_of_these": "`request` does not say this."
+      }
+    }
+  }
+}

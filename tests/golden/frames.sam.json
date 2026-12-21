@@ -12,6 +12,9 @@
     ],
     "starting_candidates": [
       "Monday"
+    ],
+    "count_candidates": [
+      "5"
     ]
   },
   "questions": {
@@ -94,6 +97,14 @@
     "said.count": {
       "type": "noul",
       "instructions": "Does `request` say how many appointments to move?"
+    },
+    "pick.count": {
+      "type": "choice",
+      "instructions": "Which of `count_candidates` is how many appointments to move?",
+      "criteria": {
+        "5": null,
+        "none_of_these": "`request` does not say this."
+      }
     }
   }
 }

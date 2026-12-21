@@ -7,6 +7,7 @@
 - The appointment request used through the specification and tests is replaced by a new one, `move Alex's Tuesday 10:00s to Thursday at 14:30 from next month`. Its stored Jev answers (`tests/fixtures/answers.move.json`) were re-measured on real Jev, so every answer in it is now measured.
 - The documentation says "the person" where it said "she" or "her".
 - Package descriptions now say what the package is.
+- `int` inputs have a spotter: whole numbers in the request, never part of a longer number, a decimal, an ordinal, a date or a marked time. A required `int` input can now be read with a value and complete; before, it could only be `said` with no value, so the request always ended in a question back to the person ([issue 4](https://github.com/parker-brown-family/jevbrev/issues/4)). An `int` input can also join a role group, where `{kind}` reads `number`.
 
 ## 0.2.0 — 2026-11-20
 
