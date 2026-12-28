@@ -8,7 +8,8 @@ regression test.
 
 **Baseline.**
 - `cargo test`: 39 passed (24 unit, 14 golden, 1 doctest).
-- `cargo test --test review_probes`: 17 passed. Every finding reproduces.
+- `cargo test --test review_probes`: 17 passed. Every finding reproduces. After the second pass
+  (below): 31 passed, and the 14 S-probes reproduce too.
 - `cargo clippy --all-targets`, with and without `--features wasm`: 0 warnings.
 - `cargo build --lib --release --target wasm32-unknown-unknown --features wasm`: builds.
 - Not run: `node --test tests/node/wasm.test.mjs`. It needs `scripts/build-npm.sh`, which needs the wasm-bindgen CLI.
@@ -128,11 +129,106 @@ line.
 - `yes`/`no` lines with no text are accepted as empty examples.
 - `check` doesn't relate kind to method: `read` with `DELETE` passes.
 
+## Second pass
+
+A second start-to-end read of all twelve files in `src/`, at the same commit, done separately from
+the first. It looked for what the F-list misses. `cargo test` passes 56 tests: 24 unit, 14 golden,
+31 probes and 1 doctest. `cargo clippy --all-targets` reports 0 warnings. Each S-finding has a
+probe named `sN_…` in `tests/review_probes.rs`, using the same convention as the F-probes.
+
+### Medium
+
+#### S1. A summary starting with `#` is read as a comment, and swallows the next line
+`parse` skips any line whose trimmed text starts with `#` (`parse.rs:73`), and that includes the
+indented summary line. `import` falls back to the first line of `description` when an operation
+has no `summary` (`import.rs:145`). In real OpenAPI documents that line is often a Markdown heading
+(`# List items`). The draft's summary line becomes a comment. The first input row (`q?  str  what
+to search for`) then becomes the summary, and that input is gone. `check` doesn't report the lost
+input. A hand-written summary like `#1 priority orders` has the same problem, and `fmt` writes it
+back out unchanged, so the file never parses the way it was written.
+- Probe: `s1_markdown_heading_summary_swallows_the_first_input`.
+- Fix: in an action block, read the first indented line as the summary even if it starts with `#`.
+  In `import`, strip leading `#`s from the heading.
+
+#### S2. A role answer below the threshold reads `unsaid`, not `unsure`
+In the role path, `read.rs:172` drops a candidate whose top role is below `THRESHOLD` (`continue`).
+If no other candidate claims the input, it reads `unsaid`, which means the request doesn't say it.
+The module docs and `State::Unsure` say an unclear answer is `unsure`, and the non-role path does
+return `unsure` for a weak pick (`read.rs:323`). So "move Mondays to Tuesday", with `Tuesday` at
+0.45 for `moves_to`, tells the caller the person never gave a new weekday. `ask_for` then asks for
+it as missing, when it should ask to confirm `Tuesday`.
+- Probe: `s2_low_confidence_role_answer_reads_unsaid`.
+- Fix: record a candidate below the threshold as a weak claim on the inputs its top role fills. An
+  input with only weak claims is `unsure`, and those spans go in `claims`.
+
+#### S3. Import lets path-level parameters override the operation's own
+`import.rs:155` lists the path item's `parameters` first and the operation's second, and the
+duplicate check at `import.rs:175` keeps the first. OpenAPI 3 says the operation-level parameter
+overrides the path-level one. So an operation's more specific description, `required` and schema
+are thrown away for the shared one.
+- Probe: `s3_path_level_parameter_overrides_operation_level`.
+- Fix: chain the operation's parameters first, and match duplicates on `(name, in)` as the spec does.
+
+#### S4. A body property that shadows a path parameter is written twice
+The duplicate check covers parameters only. `PUT /items/{id}` with `id` in the path and in the body
+schema writes two `id` rows, and the draft fails `check` with "input id declared twice". Many REST
+APIs are shaped like this. The path value is the one the call uses.
+- Probe: `s4_body_property_shadowing_a_path_param_is_written_twice`.
+- Fix: skip a body property already taken by a path or query parameter, and add a note
+  (`# id is also in the body; the path value is used`).
+
+#### S5. `ask_for` returns `None` while the read is incomplete, because `unasked` is skipped
+This is separate from F4. `ask_for` deliberately skips `unasked` inputs (`read.rs:371`). When the
+only gaps are `unasked`, it returns `None`, which is also what it returns for a complete read.
+`jevbrev ask` prints `null` for both. A caller that loops "ask until null, then `http`" stops and
+then fails in `http_call`.
+- Probe: `s6_ask_for_is_none_while_incomplete_from_unasked`.
+- Fix: return a distinct value for "retry the call", such as `{ "retry": ["id"] }`, or document
+  that `null` means "nothing to ask the person" and that `complete` decides whether to call.
+
+### Low
+
+| # | Finding | Where | Probe |
+|---|---|---|---|
+| S6 | Jev's Noul says the request does *not* say it, but the pick answer is missing: the input reads `unasked`. The Noul alone settles `unsaid`. | `read.rs:298` | `s7_unsaid_noul_with_missing_pick_reads_unasked` |
+| S7 | One non-numeric probability (`"reschedule": "n/a"`) makes `top_choice` drop the whole answer (`v.as_f64()?`), so a 0.97 pick reads `unasked`. In a role group, one bad answer marks every input in the group `unasked`. | `read.rs:85` | `s8_one_bad_probability_discards_the_answer` |
+| S8 | A `known` *list* for a `one:` input replaces the file's options, so Jev is offered values the file never allowed (`delete_all`). This is the list form of F2b. | `frames.rs:202` | `s9_known_list_replaces_one_of_options` |
+| S9 | Two actions with the same summary pass `check`, so call 1 has two identical options and Jev can't tell them apart. | `parse.rs:check` | `s10_duplicate_summaries_pass_check` |
+| S10 | An empty `info.title` writes `api   URL`, which doesn't parse, so the whole draft is refused instead of getting `?`. | `import.rs:112` | `s5_empty_title_makes_the_draft_unparseable` |
+| S11 | The date spotter misses plural weekdays (`Mondays`): the closing `\b` won't match before the `s`. The weekday spotter allows `s?`. | `spot.rs:46` | `s11_date_spotter_misses_plural_weekdays` |
+| S12 | The time spotter offers `1` from `1,200`, though its comment says "never part of a longer number". `,` is missing from the excluded set after the hour. | `spot.rs:30` | `s12_time_spotter_cuts_a_thousands_number` |
+| S13 | `Mon`, `Tue`, `Thu` and other weekday abbreviations are not spotted, so "from Mon to Tue" offers no candidates and both inputs read `unsaid`. | `spot.rs:21` | `s13_weekday_abbreviations_are_not_spotted` |
+| S14 | `normalise` doesn't merge `3pm`, `3 pm` and `3:00pm`, so two candidates for the same time conflict and the input reads `unsure`. | `spot.rs:145` | `s14_normalise_splits_one_time_into_two_values` |
+
+### Design and code quality (not probed)
+- **`Read.inputs` is `Map<String, Value>`, not `Map<String, InputRead>`.** `read` serialises each
+  `InputRead` into a `Value`, and then `read` (`complete`), `ask_for` and `http_call` deserialise
+  it again, 4 round trips in all. Because the type allows anything, F3 and F4 are possible: a
+  `Read` can hold entries that aren't reads at all. A typed map removes the round trips and turns
+  malformed caller JSON into a deserialisation error at the boundary (`jevbrev http`, wasm
+  `httpCall`).
+- **Dead arm.** `frames.rs:201` (`Some(Value::String(_)) => continue`) can't be reached, because
+  the same case `continue`s at `frames.rs:191`.
+- **Path values aren't encoded.** `http_call` returns raw spans in `path_values`, and the date
+  spotter's spans contain `/` (`11/20`). The docs leave path filling to the caller, but a caller
+  that does `path.replace("{day}", v)` gets `/days/11/20`. A `url` field built with
+  percent-encoded path values would make the safe choice the easy one.
+- Key collision: an input named `candidates` and a role group named `candidates` (with a second
+  group) both write `state.candidates_candidates`.
+- Two role inputs in one action that name the same role and type always get the same value, and
+  `check` allows it.
+- `merge` keeps the old `api` line unless its base is `?`, so a changed server URL or title never
+  reaches `MergeReport`.
+- The `action_name` fallback collapses `__` only once, so `/a/{b}/{c}` gives `post_a_b__c`.
+
 ## Suggested order
-1. **F1 and F2** are the integrity holes. Both let a value reach the HTTP call that neither the
-   request nor Jev supplied.
-2. **F3 and F4**: whenever the library is handed a `Read` from outside, recompute from it rather than
-   trusting its flags.
-3. **F5 and F7**: these are data-loss and silent-drift problems in the round-trip tools that people
+1. **F1 and F2 (with S8)** are the integrity holes. Each lets a value reach the HTTP call that
+   neither the request nor Jev supplied.
+2. **F3, F4 and S5**: whenever the library is handed a `Read` from outside, recompute from it rather
+   than trusting its flags. A typed `Read.inputs` fixes most of this.
+3. **S1, S3 and S4**: import produces wrong or unusable drafts from common real-world OpenAPI. S1
+   loses an input without any error.
+4. **S2**: the role path reports weak answers as absent, so the person is asked the wrong question.
+5. **F5 and F7**: these are data-loss and silent-drift problems in the round-trip tools that people
    will run over and over.
-4. The rest are polish.
+6. The rest are polish.

@@ -199,3 +199,166 @@ fn f15_tool_description_doubles_the_full_stop() {
     let tools = jevbrev::tools(&b, "anthropic").unwrap();
     assert!(tools[0]["description"].as_str().unwrap().starts_with("Move it.. Returns"));
 }
+
+// ---------------------------------------------------------------------------------------------
+// Second pass (S-findings). Same convention: each probe asserts today's behaviour.
+// ---------------------------------------------------------------------------------------------
+
+const MOVE: &str = "api X  https://x.example\n\nroles s\n  now       the {kind} it is on now\n  moves_to  the {kind} it should move to\n\nchange m  POST /m\n  Move it\n  from  weekday  s.now       which weekday it is on now\n  to    weekday  s.moves_to  which weekday it should move to\n";
+
+fn texts(ty: jevbrev::Type, s: &str) -> Vec<String> {
+    jevbrev::spot::spot(&ty, s).into_iter().map(|x| x.text).collect()
+}
+
+/// S1: an OpenAPI description whose first line is a Markdown heading becomes a summary line
+/// starting with `#`, which `parse` reads as a comment. The first input row then becomes the
+/// summary and the input disappears.
+#[test]
+fn s1_markdown_heading_summary_swallows_the_first_input() {
+    let doc = r##"{"openapi":"3.0.0","info":{"title":"S"},"servers":[{"url":"https://s.example"}],
+      "paths":{"/items":{"get":{"operationId":"list_items","description":"# List items\nReturns items.",
+        "parameters":[{"name":"q","in":"query","schema":{"type":"string"},"description":"what to search for"}]}}}}"##;
+    let draft = jevbrev::import_openapi(doc, "s.json").unwrap();
+    let b = jevbrev::parse(&draft).unwrap();
+    let a = &b.actions[0];
+    assert!(a.summary.as_deref().unwrap().starts_with("q?"), "the input row is the summary");
+    assert!(a.inputs.is_empty(), "and the input is gone");
+}
+
+/// S2: a role question answered below the threshold is dropped, so its input reads `unsaid`
+/// ("the request does not say it") instead of `unsure`. The non-role path gives `unsure`.
+#[test]
+fn s2_low_confidence_role_answer_reads_unsaid() {
+    let b = jevbrev::load(MOVE).unwrap();
+    let call2 = jevbrev::frames(&b, "m", "move Mondays to Tuesday", None, None).unwrap();
+    let answers = json!({
+        "role.0": { "probabilities": { "now": 0.9, "moves_to": 0.1 } },
+        "role.1": { "probabilities": { "moves_to": 0.45, "now": 0.40 } },
+    });
+    let r = jevbrev::read(&b, "m", &call2, &answers).unwrap();
+    assert_eq!(r.inputs["from"]["state"], "said");
+    assert_eq!(r.inputs["to"]["state"], "unsaid");
+}
+
+/// S3: import puts path-level parameters before operation-level ones and keeps the first of a
+/// name, so a path-level parameter overrides the operation's. OpenAPI 3 says the reverse.
+#[test]
+fn s3_path_level_parameter_overrides_operation_level() {
+    let doc = r##"{"openapi":"3.0.0","info":{"title":"S"},"servers":[{"url":"https://s.example"}],
+      "paths":{"/orders/{id}":{
+        "parameters":[{"name":"id","in":"path","required":true,"description":"any id"}],
+        "get":{"operationId":"show","summary":"Show an order",
+          "parameters":[{"name":"id","in":"path","required":true,"description":"which order to show"}]}}}}"##;
+    let b = jevbrev::parse(&jevbrev::import_openapi(doc, "s.json").unwrap()).unwrap();
+    assert_eq!(b.actions[0].inputs[0].words.as_deref(), Some("any id"));
+}
+
+/// S4: a body property with the same name as a path parameter is written as a second input,
+/// so the draft fails `check` with "declared twice".
+#[test]
+fn s4_body_property_shadowing_a_path_param_is_written_twice() {
+    let doc = r##"{"openapi":"3.0.0","info":{"title":"S"},"servers":[{"url":"https://s.example"}],
+      "paths":{"/items/{id}":{"put":{"operationId":"save","summary":"Save an item",
+        "parameters":[{"name":"id","in":"path","required":true,"description":"which item"}],
+        "requestBody":{"content":{"application/json":{"schema":{"type":"object","required":["id"],
+          "properties":{"id":{"type":"string","description":"the item's id"}}}}}}}}}}"##;
+    let b = jevbrev::parse(&jevbrev::import_openapi(doc, "s.json").unwrap()).unwrap();
+    assert_eq!(b.actions[0].inputs.len(), 2);
+    assert!(jevbrev::check(&b).iter().any(|d| d.message.contains("declared twice")));
+}
+
+/// S5: an empty `info.title` writes `api   URL`, which does not parse, so the whole draft is refused.
+#[test]
+fn s5_empty_title_makes_the_draft_unparseable() {
+    let doc = r##"{"openapi":"3.0.0","info":{"title":""},"servers":[{"url":"https://s.example"}],
+      "paths":{"/items":{"get":{"operationId":"list","summary":"List items"}}}}"##;
+    let draft = jevbrev::import_openapi(doc, "s.json").unwrap();
+    assert!(jevbrev::parse(&draft).is_err());
+}
+
+/// S6: `ask_for` skips `unasked`, so a read that is not complete only because an answer is
+/// missing gets `None`, the same answer as a complete read.
+#[test]
+fn s6_ask_for_is_none_while_incomplete_from_unasked() {
+    let b = jevbrev::load(ONE).unwrap();
+    let call2 = jevbrev::frames(&b, "find", "show item 7", None, None).unwrap();
+    let r = jevbrev::read(&b, "find", &call2, &json!({})).unwrap();
+    assert!(!r.complete);
+    assert_eq!(r.inputs["id"]["state"], "unasked");
+    assert!(jevbrev::ask_for(&b, &r).is_none());
+}
+
+/// S7: Jev says the request does NOT say it, but the pick answer is missing: the input reads
+/// `unasked` rather than `unsaid`, though the Noul alone decided it.
+#[test]
+fn s7_unsaid_noul_with_missing_pick_reads_unasked() {
+    let b = jevbrev::load(HOURS).unwrap();
+    let call2 = jevbrev::frames(&b, "hours", "open at 9", None, None).unwrap();
+    assert!(call2["questions"]["pick.existing"].is_object());
+    let answers = json!({ "said.existing": { "noul": 0.05 } });
+    let r = jevbrev::read(&b, "hours", &call2, &answers).unwrap();
+    assert_eq!(r.inputs["existing"]["state"], "unasked");
+}
+
+/// S8: one non-numeric probability discards the whole Choice answer, so a clear pick reads `unasked`.
+#[test]
+fn s8_one_bad_probability_discards_the_answer() {
+    let b = jevbrev::load(HOURS).unwrap();
+    let call2 = jevbrev::frames(&b, "hours", "keep them", None, None).unwrap();
+    let answers = json!({
+        "said.existing": { "noul": 0.95 },
+        "pick.existing": { "probabilities": { "keep": 0.97, "reschedule": "n/a" } },
+    });
+    let r = jevbrev::read(&b, "hours", &call2, &answers).unwrap();
+    assert_eq!(r.inputs["existing"]["state"], "unasked");
+}
+
+/// S9: a `known` list for a `one:` input replaces the fixed options, so Jev is offered, and
+/// can pick, a value the file never allowed.
+#[test]
+fn s9_known_list_replaces_one_of_options() {
+    let b = jevbrev::load(HOURS).unwrap();
+    let known = obj(json!({ "existing": ["delete_all", "keep"] }));
+    let call2 = jevbrev::frames(&b, "hours", "keep them", Some(&known), None).unwrap();
+    let crit = &call2["questions"]["pick.existing"]["criteria"];
+    assert!(crit.get("delete_all").is_some());
+    assert!(crit.get("reschedule").is_none());
+}
+
+/// S10: two actions with the same summary pass `check`, so call 1 offers Jev two identical options.
+#[test]
+fn s10_duplicate_summaries_pass_check() {
+    let t = "api X  https://x.example\n\nread a  GET /a\n  Show the order\n\nread b  GET /b\n  Show the order\n";
+    let b = jevbrev::load(t).unwrap();
+    let m = jevbrev::menu(&b, "show my order", None);
+    assert_eq!(m["questions"]["action"]["criteria"]["a"], m["questions"]["action"]["criteria"]["b"]);
+}
+
+/// S11: the date spotter misses plural weekdays that the weekday spotter finds.
+#[test]
+fn s11_date_spotter_misses_plural_weekdays() {
+    assert_eq!(texts(jevbrev::Type::Weekday, "on Mondays"), ["Monday"]);
+    assert!(texts(jevbrev::Type::Date, "on Mondays").is_empty());
+}
+
+/// S12: the time spotter offers part of a longer number ("1" from "1,200"), though its comment
+/// promises "never part of a longer number".
+#[test]
+fn s12_time_spotter_cuts_a_thousands_number() {
+    assert_eq!(texts(jevbrev::Type::Time, "set it to 1,200"), ["1"]);
+}
+
+/// S13: weekday abbreviations are not spotted, so "from Mon to Tue" offers no candidates.
+#[test]
+fn s13_weekday_abbreviations_are_not_spotted() {
+    assert!(texts(jevbrev::Type::Weekday, "move her from Mon to Tue").is_empty());
+}
+
+/// S14: `normalise` does not merge spellings of one time, so two candidates for the same time
+/// read as a conflict (`unsure`).
+#[test]
+fn s14_normalise_splits_one_time_into_two_values() {
+    use jevbrev::spot::normalise;
+    assert_ne!(normalise("3pm"), normalise("3 pm"));
+    assert_ne!(normalise("3pm"), normalise("3:00pm"));
+}
